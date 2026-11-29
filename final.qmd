@@ -1,0 +1,416 @@
+---
+title: 'Predicting "at-risk" students'
+author: "Joshua DuPree"
+date: today
+date-format: long
+format: pdf
+pdf: cairo_pdf
+mainfont: "Arial Unicode MS"
+pdf-engine: lualatex
+fig-cap-location: bottom
+bibliography: references.bib
+csl: chicago_author_date_17th_edition.csl
+warning: false
+format: pdf
+---
+
+# Defining the Dataset
+This analysis uses the Open University Learning Analytics Dataset (OULAD), which is a primarily-online, public, British university. The dataset contains 7 courses across 4 semesters, with student assessment marks, interactions with the platform, and their demographics. 
+
+This investigation aims to develop a machine learning model that can identify "at-risk" students early in the semester to allow for intervention, or additional support.
+
+## Defining the Variables
+### Student Demographics
+Stemming from the University of British Columbia Okanagan (UBCO) VOICE 6 research project—which aimed to identify which student demographic populations had worse social wellbeing—and other campus wellness and education research, some of the demographics recorded are known to have an impact on wellbeing and grades. 
+
+`imd_band` represents the multiple deprivation index of the area where the student lived during the course. This deprivation index represents relative poverty by area. One specific impact of poverty can be found with food insecurity. Students who experience food insecurity has lower odds of being in the top 10% of student and greater odds of being in the bottom 10% of students. [CITATION HERE]
+
+In the data from the VOICE 6 research project, `disability` made a large impact on student social wellbeing. In addition, people who are disabled may need accommodations or have extra stressers in their lives (such as assorted medical needs). Open University currently has a large amount of disability support, however, these data are from 2011 and 2012—14 years ago—when they likely did not have the same extent of support.
+
+In the data from the VOICE 6 research project, Age had one of the largest impacts on social wellbeing, however, the focus of that data was on human interaction on a physical campus. Human interaction on a campus doesnt apply to these courses, as they are fully remote courses. Part of this includes the cultural separation of people who have been out of schooling for a while. Because of this I chose to included `highest_education`, which might contain the complexities of age. This is a major trade-off and will result in the loss of data.
+
+The last student demographic included will be `num_of_prev_attempts`, this inclusion feels like the largest toss up of importance.
+
+### Student Assessment Marks
+I chose to structure each row around a given assessment, Each assessment with be listed with its `assessment_type` (Tutor Marked Assessment and Computer Marked Assessment), its date, `date_submitted`, and `date_submitted` normalized to its date, and it's score. Any banked tests (negative submission date) will be removed.
+
+### Student Interactions with the platform
+The student interactions with the online learning platform will be centered around their assessments as they are the primary grade. This will track accesses to the 5 resource types per assessment, with sum of of interactions the window of 10-5 days before submission, 5-2 days before submission, and the day before/day of submission. 
+
+### Midterm Cutoff and Other Culling
+In the `courses` dataset, `module_presentation_length` can be used to simulate a midterm cut-off. The "midterm" will be calculated per course, by finding the tutor marked assessment closest to the middle of the module presentation and ignoring data after that point. I also am choosing to only look at the 10 days before an assessment.
+
+### Response
+The response is pass/fail, but the data set gives us 4 outcomes:
+- Distinction
+- Pass
+- Fail
+- Withdrawn
+Distinction will all be added into pass, and withdrawn will be added to fail only if it was after the midterm cutoff, otherwise it will be culled. 
+
+
+## Setup / Data Manipulation 
+```{r}
+#| label: Imports
+#| cache: true
+#| include: false
+#| warning: false
+
+library(tidyverse)
+library(tidyr)
+library(stats)
+library(ROSE) # smote
+library(rsample) # separating training and testing data
+library(ggplot2) 
+library(caret) # Confusion Matrix
+library(caTools) # Makes calculating AUC, ROC, easier
+library(Metrics) # Makes finding other stats like RMSE easier
+
+# Logistic Regression
+library(arm)
+
+# Naive Bayes
+library(e1071) # Also used for SVM
+
+# Random Forest
+library(randomForest)
+
+# XGBoost
+library(xgboost)
+library(plyr)
+
+
+library(dplyr)
+
+```
+
+```{r}
+#| label: Data Manipulation
+#| cache: true
+#| include: false
+#| warning: false
+
+# read in the data
+assessments = read.csv("assessments.csv")
+courses = read.csv("courses.csv")
+studentAssessment = read.csv("studentAssessment.csv")
+studentInfo = read.csv("studentInfo.csv")
+studentVle = read.csv("studentVle.csv")
+vle = read.csv("vle.csv")
+
+# Make factors
+assessments$code_module <- factor(assessments$code_module)
+assessments$code_presentation <- factor(assessments$code_presentation)
+assessments$assessment_type <- factor(assessments$assessment_type)
+courses$code_module <- factor(courses$code_module)
+courses$code_presentation <- factor(courses$code_presentation)
+studentAssessment$is_banked <- factor(studentAssessment$is_banked, levels = c(0,1), labels = c(FALSE, TRUE))
+studentInfo$code_module <- factor(studentInfo$code_module)
+studentInfo$code_presentation <- factor(studentInfo$code_presentation)
+studentInfo$gender <- factor(studentInfo$gender)
+studentInfo$region <- factor(studentInfo$region)
+studentInfo$imd_band <- factor(studentInfo$imd_band)
+studentInfo$highest_education <- factor(studentInfo$highest_education)
+studentInfo$disability <- factor(studentInfo$disability, levels = c("N","Y"), labels = c(FALSE, TRUE))
+studentInfo$final_result <- factor(studentInfo$final_result)
+studentRegistration$code_module <- factor(studentRegistration$code_module)
+studentRegistration$code_presentation <- factor(studentRegistration$code_presentation)
+studentVle$code_module <- factor(studentVle$code_module)
+studentVle$code_presentation <- factor(studentVle$code_presentation)
+vle$code_module <- factor(vle$code_module)
+vle$code_presentation <- factor(vle$code_presentation)
+vle$activity_type <- factor(vle$activity_type)
+
+# midterm cutoff
+    # courses$midtermdate <- courses$module_presentation_length/2
+    # CourseAssessmentsMerge = full_join(courses,assessments, by=c("code_module","code_presentation"))
+    # CourseAssessmentsMerge <- rows_delete(CourseAssessmentsMerge, tibble(assessment_type = "CMA"))
+    # CourseAssessmentsMerge <- rows_delete(CourseAssessmentsMerge, tibble(assessment_type = "Exam"))
+    # CourseAssessmentsMerge$rank = abs(CourseAssessmentsMerge$midtermdate - CourseAssessmentsMerge$date)
+# This was saved to CSV, and the cutoff was manually applied, discretion was used in selecting the closest
+# the list of dates for cutoff will be below, imported as CourseAssessmentsMerge.csv
+CourseAssessmentsMerge = read.csv("CourseAssessmentsMerge.csv")
+CourseAssessmentsMerge$code_module <- factor(CourseAssessmentsMerge$code_module)
+CourseAssessmentsMerge$code_presentation <- factor(CourseAssessmentsMerge$code_presentation)
+
+# Merge
+MergeAssessments = full_join(assessments, studentAssessment, by="id_assessment")
+MergeVle = full_join(vle, studentVle, by=c("code_module","code_presentation","id_site"))
+MergeStudent = full_join(studentInfo, studentRegistration, by=c("code_module","code_presentation","id_student"))
+
+# removing data based on the midterm split
+MergeAssessments <- filter(MergeAssessments, assessment_type!="Exam")
+Merged1 <- MergeStudent
+
+presentation = c("2013J","2013B","2014B","2014J")
+module = c("AAA","BBB","CCC","DDD","EEE","FFF","GGG")
+
+AssessmentsAdjusted <- assessments
+
+for (p in presentation){
+  for (m in module) {
+    midtermDate = CourseAssessmentsMerge$date[CourseAssessmentsMerge$code_presentation == p & CourseAssessmentsMerge$code_module == m]
+    if (!(is.na(midtermDate))){
+      #remove assessments after midterm cutoff
+      MergeAssessments <- filter(MergeAssessments, (!(code_presentation == p & code_module == m & date > midtermDate)))
+      MergeVle <- filter(MergeVle, (!(code_module == m & code_presentation == p & date > midtermDate)))
+      MergeStudent <- filter(MergeStudent, (!(code_presentation == p & code_module == m & (date_unregistration < midtermDate & !is.na(date_unregistration)))))
+      AssessmentsAdjusted <- filter(AssessmentsAdjusted, (!(code_presentation == p & code_module == m & date > midtermDate)))
+      Merged1 <- filter(Merged1, (is.na(date_unregistration) | (!(code_presentation == p & code_module == m & date_unregistration <= midtermDate))))
+    }
+  }
+}
+
+AssessmentsAdjusted <- filter(AssessmentsAdjusted, assessment_type!="Exam")
+
+#Adjust MergeVle to have time before test
+for (i in 1:length(AssessmentsAdjusted$date)) {
+  AssessmentsAdjusted$dateMin[i] <- (AssessmentsAdjusted$date[i]-10)
+  AssessmentsAdjusted$dateMid[i] <- (AssessmentsAdjusted$date[i]-5)
+    AssessmentsAdjusted$dateClose[i] <- (AssessmentsAdjusted$date[i]-2)
+  AssessmentsAdjusted$dateSpan[i] <- list((AssessmentsAdjusted$date[i]-10):AssessmentsAdjusted$date[i])
+}
+
+for (p in presentation){
+  for (m in module) {
+    temp <- AssessmentsAdjusted$dateSpan[AssessmentsAdjusted$code_module == m & AssessmentsAdjusted$code_presentation == p]
+    templen <- length(temp)
+    if (templen>0){
+      checkin <- c()
+      for (j in 1:templen) {
+        checkin <- c(checkin,AssessmentsAdjusted$dateSpan[AssessmentsAdjusted$code_module == m & AssessmentsAdjusted$code_presentation == p][[j]])
+      }
+      MergeVle <- filter(MergeVle, (!(code_module == m & code_presentation == p & !(date %in% checkin))))
+    }
+  }
+}
+
+AssessmentsAdjusted <- AssessmentsAdjusted |> select(!dateSpan)
+
+#finding the average clicks for each of the three time frames
+result510 <- AssessmentsAdjusted %>%
+  select(code_module,code_presentation,id_assessment, date, dateMin, dateMid) %>%
+  full_join(
+    MergeVle, 
+    by = c("code_module","code_presentation"), 
+    suffix = c("_assessment", "_vle"), 
+    relationship = "many-to-many"
+    ) %>% 
+  filter(between(date_vle,dateMin,dateMid)) %>%
+  group_by(
+    code_module,
+    code_presentation,
+    activity_type,
+    id_student,
+    id_assessment
+  ) %>%
+  summarise(
+    avg_click_far = mean(sum_click, na.rm=TRUE),
+    .groups = "drop"
+  )
+
+
+result25 <- AssessmentsAdjusted %>%
+  select(code_module,code_presentation,id_assessment, date, dateMid, dateClose) %>%
+  full_join(
+    MergeVle, 
+    by = c("code_module","code_presentation"), 
+    suffix = c("_assessment", "_vle"), 
+    relationship = "many-to-many"
+    ) %>% 
+  filter(between(date_vle,dateMid,dateClose)) %>%
+  group_by(
+    code_module,
+    code_presentation,
+    activity_type,
+    id_student,
+    id_assessment
+  ) %>%
+  summarise(
+    avg_click_Mid = mean(sum_click, na.rm=TRUE),
+    .groups = "drop"
+  )
+
+
+result11 <- AssessmentsAdjusted %>%
+  select(code_module,code_presentation,id_assessment, date, dateClose) %>%
+  full_join(
+    MergeVle, 
+    by = c("code_module","code_presentation"), 
+    suffix = c("_assessment", "_vle"), 
+    relationship = "many-to-many"
+    ) %>% 
+  filter(between(date_vle,dateClose,date_assessment)) %>%
+  group_by(
+    code_module,
+    code_presentation,
+    activity_type,
+    id_student,
+    id_assessment
+  ) %>%
+  summarise(
+    avg_click_Cram = mean(sum_click, na.rm=TRUE),
+    .groups = "drop"
+  )
+
+# merging the average click columns
+resultsMerge1 <- full_join(
+  result510,result25,
+  by = c("code_module","code_presentation","activity_type","id_student","id_assessment")
+  )
+
+resultsMerge2 <- full_join(
+  resultsMerge1,result11,
+  by = c("code_module","code_presentation","activity_type","id_student","id_assessment")
+  )
+
+resultsMerge2$avg_click_far <- replace_na(resultsMerge2$avg_click_far, 0)
+resultsMerge2$avg_click_Mid <- replace_na(resultsMerge2$avg_click_Mid, 0)
+resultsMerge2$avg_click_Cram <- replace_na(resultsMerge2$avg_click_Cram, 0)
+
+#final merges
+final_merge_stage1 <- inner_join(
+  resultsMerge2, MergeAssessments,
+  by = c("code_module","code_presentation","id_assessment","id_student")
+  )
+
+final_merge_stage2 <- inner_join(
+  final_merge_stage1, Merged1,
+  by = c("code_module","code_presentation","id_student")
+  )
+
+#relevel the final_result category
+levels(final_merge_stage2$final_result) <- list("Pass" = c("Distinction","Pass"),
+                  "Fail"   = c("Fail", "Withdrawn"))
+
+
+final_merge_stage2$deltaSubmit <- final_merge_stage2$date_submitted - final_merge_stage2$date
+
+final_merge_stage2$id_assessment <- factor(final_merge_stage2$id_assessment)
+
+#Final Structuring
+FinalDF <- select(final_merge_stage2, c(final_result, code_module, code_presentation, gender, region, highest_education, imd_band, num_of_prev_attempts, disability, id_assessment, assessment_type, deltaSubmit, score, activity_type, avg_click_far, avg_click_Mid, avg_click_Cram))
+```
+
+```{r}
+#| label: Support Functions 
+#| warning: false
+#| cache: true
+
+RFoutput <- function(cm){
+  precision <- cm[2,2]/(cm[2,2]+cm[1,2])
+  recall <- cm[2,2]/(cm[2,2]+cm[2,1])
+  accuracy <- (cm[2,2]+cm[1,1])/(cm[2,2]+cm[1,1]+cm[2,1]+cm[1,2])
+  f1 <- ((2*precision)*recall)/(precision+recall)
+  return(list(precision, recall, accuracy, f1))
+}
+```
+
+
+```{r}
+#| label: Splits 
+#| warning: false
+#| cache: true
+
+seeds <- c(50,60,01,88,56,51,61,58,85,68,86,2,3,5,7,11,13,17,19,29,31,37,41,47,67)
+
+set.seed(1)
+
+split_data <- initial_split(FinalDF, prop=.6)
+
+traindf <- training(split_data)
+testdf <- testing(split_data)
+
+traindf <- ROSE(final_result~., data = traindf, p=.5)
+traindf <- traindf$data
+
+```
+
+```{r}
+#| label: Logistic Regression 
+#| cache: true
+#| warning: false
+
+lr3 = train(form=final_result~code_module+code_presentation+region+highest_education+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far+id_assessment+id_assessment:score, data=train, method = "bayesglm", trControl = trainControl(method = "cv"))
+
+lr5 = train(form=final_result~region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data=train, method = "bayesglm", trControl = trainControl(method = "cv"))
+
+lrFull = train(form=final_result~., data=train, method = "bayesglm", trControl = trainControl(method = "cv"))
+```
+
+```{r}
+#| label: Naive Bayes Net
+#| cache: true
+#| warning: false
+
+# method = "naive_bayes"
+
+# laplace (Laplace Correction)
+# usekernel (Distribution Type)
+# adjust (Bandwidth Adjustment)
+
+
+nbx <- dplyr::select(traindf, !c(final_result,id_assessment))
+nby <- traindf$final_result
+
+nb = train(x=nbx, y=nby, method = "naive_bayes", trControl = trainControl(method = "cv"))
+```
+
+```{r}
+#| label: Random Forest
+#| cache: true
+#| warning: false
+
+# method = 'rf'
+# mtry (#Randomly Selected Predictors)
+
+rf1 = train(final_result ~ code_module+code_presentation+region+highest_education+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "rf", na.action = na.omit, trControl = trainControl(method = "cv"))
+
+rf2 = train(final_result ~ code_module+code_presentation+region+highest_education+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far+avg_click_Mid+avg_click_Cram+activity_type+gender+disability, data = traindf, method = "rf", na.action = na.omit, trControl = trainControl(method = "cv"))
+
+rf3 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far+activity_type, data = traindf, method = "rf", na.action = na.omit, trControl = trainControl(method = "cv"))
+
+rf4 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "rf", na.action = na.omit, trControl = trainControl(method = "cv"))
+
+
+```
+
+```{r}
+#| label: XGBoost
+#| cache: true
+#| warning: false
+
+#method = 'xgbTree'
+
+# nrounds (# Boosting Iterations)
+# max_depth (Max Tree Depth)
+# eta (Shrinkage)
+# gamma (Minimum Loss Reduction)
+# colsample_bytree (Subsample Ratio of Columns)
+# min_child_weight (Minimum Sum of Instance Weight)
+# subsample (Subsample Percentage)
+
+xgb1 = train(x=nbx, y=nby, data = traindf, method = "xgbTree", na.action = na.omit, trControl = trainControl(method = "cv"))
+
+xgb2 = train(x=nbx, y=nby, data = traindf, method = "xgbTree", max_depth = 4, na.action = na.omit, trControl = trainControl(method = "cv"))
+
+xgb3 = train(x=nbx, y=nby, data = traindf, method = "xgbTree", nrounds = 750 , na.action = na.omit, trControl = trainControl(method = "cv"))
+
+xgb4 = train(x=nbx, y=nby, data = traindf, method = "xgbTree", nrounds = 750 , max_depth = 4, na.action = na.omit, trControl = trainControl(method = "cv"))
+
+
+```
+
+```{r}
+#| label: Support Vector Machines
+#| warning: false
+
+#method = 'svmLinearWeights'
+# cost
+# weight
+
+svm1 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "svmLinearWeights", na.action = na.omit, trControl = trainControl(method = "cv"))
+
+svm2 = train(y=nby, x=nbx, data = traindf, method = "svmLinearWeights", na.action = na.omit, trControl = trainControl(method = "cv"))
+```
+
