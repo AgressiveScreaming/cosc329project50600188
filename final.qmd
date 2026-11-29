@@ -77,9 +77,8 @@ library(randomForest)
 
 # XGBoost
 library(xgboost)
+
 library(plyr)
-
-
 library(dplyr)
 
 ```
@@ -95,6 +94,7 @@ assessments = read.csv("assessments.csv")
 courses = read.csv("courses.csv")
 studentAssessment = read.csv("studentAssessment.csv")
 studentInfo = read.csv("studentInfo.csv")
+studentRegistration = read.csv("studentRegistration.csv")
 studentVle = read.csv("studentVle.csv")
 vle = read.csv("vle.csv")
 
@@ -185,11 +185,11 @@ for (p in presentation){
   }
 }
 
-AssessmentsAdjusted <- AssessmentsAdjusted |> select(!dateSpan)
+AssessmentsAdjusted <- AssessmentsAdjusted |> dplyr::select(!dateSpan)
 
 #finding the average clicks for each of the three time frames
 result510 <- AssessmentsAdjusted %>%
-  select(code_module,code_presentation,id_assessment, date, dateMin, dateMid) %>%
+  dplyr::select(code_module,code_presentation,id_assessment, date, dateMin, dateMid) %>%
   full_join(
     MergeVle, 
     by = c("code_module","code_presentation"), 
@@ -211,7 +211,7 @@ result510 <- AssessmentsAdjusted %>%
 
 
 result25 <- AssessmentsAdjusted %>%
-  select(code_module,code_presentation,id_assessment, date, dateMid, dateClose) %>%
+  dplyr::select(code_module,code_presentation,id_assessment, date, dateMid, dateClose) %>%
   full_join(
     MergeVle, 
     by = c("code_module","code_presentation"), 
@@ -233,7 +233,7 @@ result25 <- AssessmentsAdjusted %>%
 
 
 result11 <- AssessmentsAdjusted %>%
-  select(code_module,code_presentation,id_assessment, date, dateClose) %>%
+  dplyr::select(code_module,code_presentation,id_assessment, date, dateClose) %>%
   full_join(
     MergeVle, 
     by = c("code_module","code_presentation"), 
@@ -289,7 +289,7 @@ final_merge_stage2$deltaSubmit <- final_merge_stage2$date_submitted - final_merg
 final_merge_stage2$id_assessment <- factor(final_merge_stage2$id_assessment)
 
 #Final Structuring
-FinalDF <- select(final_merge_stage2, c(final_result, code_module, code_presentation, gender, region, highest_education, imd_band, num_of_prev_attempts, disability, id_assessment, assessment_type, deltaSubmit, score, activity_type, avg_click_far, avg_click_Mid, avg_click_Cram))
+FinalDF <- dplyr::select(final_merge_stage2, c(final_result, code_module, code_presentation, gender, region, highest_education, imd_band, num_of_prev_attempts, disability, id_assessment, assessment_type, deltaSubmit, score, activity_type, avg_click_far, avg_click_Mid, avg_click_Cram))
 ```
 
 ```{r}
@@ -304,8 +304,30 @@ RFoutput <- function(cm){
   f1 <- ((2*precision)*recall)/(precision+recall)
   return(list(precision, recall, accuracy, f1))
 }
-```
 
+XGBoutput <- function(cm,modelName){
+  subsample <- cm$subsample
+  nrounds <- cm$nrounds
+  Resample <- cm$Resample
+  modelName <- rep(modelName,nrow(cm))
+  
+  precision <- c()
+  recall <- c()
+  accuracy <- c()
+  f1 <- c()
+  
+  for(i in 1:nrow(cm)){
+    precision[i] <- cm$cell4[i]/(cm$cell4[i]+cm$cell2[i])
+    recall[i] <- cm$cell4[i]/(cm$cell4[i]+cm$cell3[i])
+    accuracy[i] <- (cm$cell4[i]+cm$cell1[i])/(cm$cell4[i]+cm$cell1[i]+cm$cell3[i]+cm$cell2[i])
+    f1[i] <- ((2*precision[i])*recall[i])/(precision[i]+recall[i])
+  }
+  
+  returndf <- data.frame(modelName,Resample,subsample,nrounds,precision,recall,accuracy,f1)
+  
+  return(returndf)
+}
+```
 
 ```{r}
 #| label: Splits 
@@ -390,16 +412,29 @@ rf4 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+scor
 # min_child_weight (Minimum Sum of Instance Weight)
 # subsample (Subsample Percentage)
 
-xgb1 = train(x=nbx, y=nby, data = traindf, method = "xgbTree", na.action = na.omit, trControl = trainControl(method = "cv"))
+xgb1 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "xgbTree", na.action = na.omit, trControl = trainControl(method = "cv"))
+xgb2 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "xgbTree", max_depth = 4, na.action = na.omit, trControl = trainControl(method = "cv"))
+xgb3 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "xgbTree", max_depth = 2, na.action = na.omit, trControl = trainControl(method = "cv"))
+xgb4 = train(final_result ~ ., data = traindf, method = "xgbTree", max_depth = 2, na.action = na.omit, trControl = trainControl(method = "cv"))
+xgb5 = train(final_result ~ ., data = traindf, method = "xgbTree", max_depth = 3, na.action = na.omit, trControl = trainControl(method = "cv"))
+xgb6 = train(final_result ~ ., data = traindf, method = "xgbTree", max_depth = 4, na.action = na.omit, trControl = trainControl(method = "cv"))
 
-xgb2 = train(x=nbx, y=nby, data = traindf, method = "xgbTree", max_depth = 4, na.action = na.omit, trControl = trainControl(method = "cv"))
+xgb1details <- XGBoutput(xgb1$resampledCM, "xgb1")
+xgb2details <- XGBoutput(xgb2$resampledCM, "xgb2")
+xgb3details <- XGBoutput(xgb3$resampledCM, "xgb3")
+xgb4details <- XGBoutput(xgb4$resampledCM, "xgb4")
+xgb5details <- XGBoutput(xgb5$resampledCM, "xgb5")
+xgb6details <- XGBoutput(xgb6$resampledCM, "xgb6")
 
-xgb3 = train(x=nbx, y=nby, data = traindf, method = "xgbTree", nrounds = 750 , na.action = na.omit, trControl = trainControl(method = "cv"))
-
-xgb4 = train(x=nbx, y=nby, data = traindf, method = "xgbTree", nrounds = 750 , max_depth = 4, na.action = na.omit, trControl = trainControl(method = "cv"))
-
+xgbmodels1 <- rbind(xgb1details,xgb2details)
+xgbmodels2 <- rbind(xgb3details,xgb4details)
+xgbmodels3 <- rbind(xgb5details,xgb6details)
+xgbmodels4 <- rbind(xgbmodels1,xgbmodels2)
+xgbmodels <- rbind(xgbmodels3,xgbmodels4)
 
 ```
+
+
 
 ```{r}
 #| label: Support Vector Machines
