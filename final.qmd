@@ -56,7 +56,9 @@ Distinction will all be added into pass, and withdrawn will be added to fail onl
 #| include: false
 #| warning: false
 
+library(plyr)
 library(tidyverse)
+library(dplyr)
 library(tidyr)
 library(stats)
 library(ROSE) # smote
@@ -65,6 +67,7 @@ library(ggplot2)
 library(caret) # Confusion Matrix
 library(caTools) # Makes calculating AUC, ROC, easier
 library(Metrics) # Makes finding other stats like RMSE easier
+library(fastDummies)
 
 # Logistic Regression
 library(arm)
@@ -77,9 +80,6 @@ library(randomForest)
 
 # XGBoost
 library(xgboost)
-
-library(plyr)
-library(dplyr)
 
 ```
 
@@ -106,6 +106,7 @@ courses$code_module <- factor(courses$code_module)
 courses$code_presentation <- factor(courses$code_presentation)
 studentAssessment$is_banked <- factor(studentAssessment$is_banked, levels = c(0,1), labels = c(FALSE, TRUE))
 studentInfo$code_module <- factor(studentInfo$code_module)
+studentInfo$age_band <- factor(studentInfo$age_band)
 studentInfo$code_presentation <- factor(studentInfo$code_presentation)
 studentInfo$gender <- factor(studentInfo$gender)
 studentInfo$region <- factor(studentInfo$region)
@@ -204,7 +205,7 @@ result510 <- AssessmentsAdjusted %>%
     id_student,
     id_assessment
   ) %>%
-  summarise(
+  dplyr::summarise(
     avg_click_far = mean(sum_click, na.rm=TRUE),
     .groups = "drop"
   )
@@ -226,7 +227,7 @@ result25 <- AssessmentsAdjusted %>%
     id_student,
     id_assessment
   ) %>%
-  summarise(
+  dplyr::summarise(
     avg_click_Mid = mean(sum_click, na.rm=TRUE),
     .groups = "drop"
   )
@@ -248,7 +249,7 @@ result11 <- AssessmentsAdjusted %>%
     id_student,
     id_assessment
   ) %>%
-  summarise(
+  dplyr::summarise(
     avg_click_Cram = mean(sum_click, na.rm=TRUE),
     .groups = "drop"
   )
@@ -289,7 +290,12 @@ final_merge_stage2$deltaSubmit <- final_merge_stage2$date_submitted - final_merg
 final_merge_stage2$id_assessment <- factor(final_merge_stage2$id_assessment)
 
 #Final Structuring
-FinalDF <- dplyr::select(final_merge_stage2, c(final_result, code_module, code_presentation, gender, region, highest_education, imd_band, num_of_prev_attempts, disability, id_assessment, assessment_type, deltaSubmit, score, activity_type, avg_click_far, avg_click_Mid, avg_click_Cram))
+FinalDF <- dplyr::select(final_merge_stage2, c(final_result, code_module, code_presentation, gender, region, age_band, highest_education, studied_credits, imd_band, num_of_prev_attempts, disability, id_assessment, assessment_type, deltaSubmit, score, activity_type, avg_click_far, avg_click_Mid, avg_click_Cram))
+
+FinalDF <- dummy_cols(FinalDF, select_columns = c("code_module", "code_presentation", "gender", "region", "age_band", "highest_education", "imd_band", "num_of_prev_attempts", "disability", "id_assessment", "assessment_type", "activity_type"))
+
+FinalDF <- dplyr::select(FinalDF, !c(code_module, code_presentation, gender, region, age_band, highest_education, imd_band, num_of_prev_attempts, disability, id_assessment, assessment_type, activity_type))
+
 ```
 
 ```{r}
@@ -297,12 +303,68 @@ FinalDF <- dplyr::select(final_merge_stage2, c(final_result, code_module, code_p
 #| warning: false
 #| cache: true
 
-RFoutput <- function(cm){
-  precision <- cm[2,2]/(cm[2,2]+cm[1,2])
-  recall <- cm[2,2]/(cm[2,2]+cm[2,1])
-  accuracy <- (cm[2,2]+cm[1,1])/(cm[2,2]+cm[1,1]+cm[2,1]+cm[1,2])
-  f1 <- ((2*precision)*recall)/(precision+recall)
-  return(list(precision, recall, accuracy, f1))
+LRoutput <- function(cm,modelName){
+  Resample <- cm$Resample
+  modelName <- rep(modelName,nrow(cm))
+  
+  precision <- c()
+  recall <- c()
+  accuracy <- c()
+  f1 <- c()
+  
+  for(i in 1:nrow(cm)){
+    precision[i] <- cm$cell4[i]/(cm$cell4[i]+cm$cell2[i])
+    recall[i] <- cm$cell4[i]/(cm$cell4[i]+cm$cell3[i])
+    accuracy[i] <- (cm$cell4[i]+cm$cell1[i])/(cm$cell4[i]+cm$cell1[i]+cm$cell3[i]+cm$cell2[i])
+    f1[i] <- ((2*precision[i])*recall[i])/(precision[i]+recall[i])
+  }
+  
+  returndf <- data.frame(modelName,Resample,precision,recall,accuracy,f1)
+  
+  return(returndf)
+}
+
+NBoutput <- function(cm){
+  usekernel <- cm$usekernel
+  modelName <- rep("Naive Bayes",nrow(cm))
+  
+  precision <- c()
+  recall <- c()
+  accuracy <- c()
+  f1 <- c()
+  
+  for(i in 1:nrow(cm)){
+    precision[i] <- cm$cell4[i]/(cm$cell4[i]+cm$cell2[i])
+    recall[i] <- cm$cell4[i]/(cm$cell4[i]+cm$cell3[i])
+    accuracy[i] <- (cm$cell4[i]+cm$cell1[i])/(cm$cell4[i]+cm$cell1[i]+cm$cell3[i]+cm$cell2[i])
+    f1[i] <- ((2*precision[i])*recall[i])/(precision[i]+recall[i])
+  }
+  
+  returndf <- data.frame(modelName,usekernel,precision,recall,accuracy,f1)
+  
+  return(returndf)
+}
+
+RFoutput <- function(cm,modelName){
+  mtry <- cm$mtry
+  modelName <- rep(modelName,nrow(cm))
+  Resample <- cm$Resample
+  
+  precision <- c()
+  recall <- c()
+  accuracy <- c()
+  f1 <- c()
+  
+  for(i in 1:nrow(cm)){
+    precision[i] <- cm$cell4[i]/(cm$cell4[i]+cm$cell2[i])
+    recall[i] <- cm$cell4[i]/(cm$cell4[i]+cm$cell3[i])
+    accuracy[i] <- (cm$cell4[i]+cm$cell1[i])/(cm$cell4[i]+cm$cell1[i]+cm$cell3[i]+cm$cell2[i])
+    f1[i] <- ((2*precision[i])*recall[i])/(precision[i]+recall[i])
+  }
+  
+  returndf <- data.frame(modelName,Resample,mtry,precision,recall,accuracy,f1)
+  
+  return(returndf)
 }
 
 XGBoutput <- function(cm,modelName){
@@ -327,6 +389,191 @@ XGBoutput <- function(cm,modelName){
   
   return(returndf)
 }
+
+rfcm <- function(df){
+  tp = 0
+  fp = 0
+  fn = 0
+  tn = 0
+  
+  for (i in 1:nrow((df))) {
+  
+    if (df$pred[i]==df$actual[i]){
+      if (df$actual[i]=="Pass"){
+        tp = tp+1
+      } else {
+        tn = tn+1
+      }
+    } else {
+      if (df$actual[i]=="Pass"){
+        fn = fn+1
+      } else {
+        fp = fp+1
+      }
+    }
+  }
+  
+  cm <- data.frame(cell1 = tp, cell2 = fn, cell3 = fp, cell4 = tn)
+  return(cm)
+}
+
+rfcmoutput <- function(cm,modelName){
+  modelName <- rep(modelName,nrow(cm))
+  
+  precision <- c()
+  recall <- c()
+  accuracy <- c()
+  f1 <- c()
+  
+  for(i in 1:nrow(cm)){
+    precision[i] <- cm$cell4[i]/(cm$cell4[i]+cm$cell2[i])
+    recall[i] <- cm$cell4[i]/(cm$cell4[i]+cm$cell3[i])
+    accuracy[i] <- (cm$cell4[i]+cm$cell1[i])/(cm$cell4[i]+cm$cell1[i]+cm$cell3[i]+cm$cell2[i])
+    f1[i] <- ((2*precision[i])*recall[i])/(precision[i]+recall[i])
+  }
+  
+  returndf <- data.frame(modelName,precision,recall,accuracy,f1)
+  
+  return(returndf)
+}
+
+
+rfcmoutput2 <- function(cm,modelName){
+  modelName <- rep(modelName,nrow(cm))
+  
+  precision <- c()
+  recall <- c()
+  accuracy <- c()
+  f1 <- c()
+  
+  for(i in 1:nrow(cm)){
+    precision[i] <- cm$cell1[i]/(cm$cell1[i]+cm$cell3[i])
+    recall[i] <- cm$cell1[i]/(cm$cell1[i]+cm$cell2[i])
+    accuracy[i] <- (cm$cell1[i]+cm$cell4[i])/(cm$cell4[i]+cm$cell1[i]+cm$cell3[i]+cm$cell2[i])
+    f1[i] <- ((2*precision[i])*recall[i])/(precision[i]+recall[i])
+  }
+  
+  returndf <- data.frame(modelName,precision,recall,accuracy,f1)
+  
+  return(returndf)
+}
+
+lr25 <- function(seeds){
+
+  outputdf <- data.frame(modelName=c(),precision=c(),recall=c(),accuracy=c(),f1=c(), auc=c())
+  
+  for (i in 1:length(seeds)) {
+    set.seed(seeds[i])
+
+    split_data <- initial_split(FinalDF, prop=.6)
+
+    traindf <- training(split_data)
+    testdf <- testing(split_data)
+
+    traindf <- ROSE(final_result~., data = traindf, p=.5)
+    traindf <- traindf$data
+
+    trainx <- dplyr::select(traindf, !c(final_result))
+
+    testx <- dplyr::select(testdf, !c(final_result))
+    testy <- testdf$final_result
+    
+      
+    lrFull = train(form=final_result~., data=traindf, method = "bayesglm", trControl = trainControl(method = "cv"))
+    lrFullPred = predict(lrFull, newdata=testx)
+    lrFullTestdf <- data.frame(pred = lrFullPred,actual = testy[1:length(lrFullPred)])
+    lrFullCM <- rfcm(lrFullTestdf)
+    lrFullCMout <- rfcmoutput2(lrFullCM,"Logistic Regression")
+    lrFullCMout$auc <- Metrics::auc(predicted = lrFullPred,actual = testy[1:length(lrFullPred)])
+    outputdf <- rbind(outputdf,lrFullCMout)
+    print(lrFullCMout)
+    print(paste("Round ",i, " Finished"))
+  }
+  
+  return(outputdf)
+}
+
+nb25 <- function(seeds){
+
+  outputdf <- data.frame(modelName=c(),precision=c(),recall=c(),accuracy=c(),f1=c(), auc=c())
+  
+  nb_grid <- expand.grid(usekernel = c(TRUE),
+                       laplace = c(1), 
+                       adjust = c(.5))
+  
+  for (i in 1:length(seeds)) {
+    set.seed(seeds[i])
+
+    split_data <- initial_split(FinalDF, prop=.6)
+
+    traindf <- training(split_data)
+    testdf <- testing(split_data)
+
+    traindf <- ROSE(final_result~., data = traindf, p=.5)
+    traindf <- traindf$data
+
+    testx <- dplyr::select(testdf, !c(final_result))
+    testy <- testdf$final_result
+
+    nb = train(final_result~., data = traindf, method = "naive_bayes", usepoisson = TRUE, tuneGrid = nb_grid, trControl = trainControl(method = "cv"))
+    nbPred = predict(nb, newdata=testx)
+    nbTestdf <- data.frame(pred = nbPred,actual = testy[1:length(nbPred)])
+    nbCM <- rfcm(nbTestdf)
+    nbCMout <- rfcmoutput2(nbCM,"Naive Bayes")
+    nbCMout$auc <- Metrics::auc(predicted = nbPred,actual = testy[1:length(nbPred)])
+    outputdf <- rbind(outputdf,nbCMout)
+    print(nbCMout)
+    print(paste("Round ",i, " Finished"))
+  }
+  
+  return(outputdf)
+}
+
+xgb25 <- function(seeds){
+
+  outputdf <- data.frame(modelName=c(),precision=c(),recall=c(),accuracy=c(),f1=c(), auc=c())
+  
+  for (i in 1:length(seeds)) {
+    set.seed(seeds[i])
+
+    split_data <- initial_split(FinalDF, prop=.6)
+
+    traindf <- training(split_data)
+    testdf <- testing(split_data)
+
+    traindf <- ROSE(final_result~., data = traindf, p=.5)
+    traindf <- traindf$data
+
+    nbx <- dplyr::select(traindf, !c(id_assessment))
+sparce <- dummy_cols(nbx, select_columns = c("code_module","code_presentation","gender","region","highest_education","imd_band","disability","assessment_type","activity_type"))
+
+    testx <- dplyr::select(testdf, !c(final_result,id_assessment))
+    testx <- dummy_cols(testx, select_columns = c("code_module","code_presentation","gender","region","highest_education","imd_band","disability","assessment_type","activity_type"))
+    testy <- testdf$final_result
+    
+    
+    xgb_grid_8 <- expand.grid(nrounds = c(200),
+                       max_depth = c(8), 
+                       eta = c(0.3),
+                       gamma = c(0),
+                       colsample_bytree = c(.3),
+                       min_child_weight = c(0),
+                       subsample = c(0.3))
+      
+    lrFull = train(final_result ~ ., data = sparce, method = "xgbTree", preProcess = c("center","scale"), tuneGrid = xgb_grid_8, na.action = na.omit, trControl = trainControl(method = "cv"))
+    lrFullPred = predict(lrFull, newdata=testx)
+    lrFullTestdf <- data.frame(pred = lrFullPred,actual = testy[1:length(lrFullPred)])
+    lrFullCM <- rfcm(lrFullTestdf)
+    lrFullCMout <- rfcmoutput2(lrFullCM,"XGBoost")
+    lrFullCMout$auc <- Metrics::auc(predicted = lrFullPred,actual = testy[1:length(lrFullPred)])
+    outputdf <- rbind(outputdf,lrFullCMout)
+    print(lrFullCMout)
+    print(paste("Round ",i, " Finished"))
+  }
+  
+  return(outputdf)
+}
+
 ```
 
 ```{r}
@@ -336,8 +583,6 @@ XGBoutput <- function(cm,modelName){
 
 seeds <- c(50,60,01,88,56,51,61,58,85,68,86,2,3,5,7,11,13,17,19,29,31,37,41,47,67)
 
-set.seed(1)
-
 split_data <- initial_split(FinalDF, prop=.6)
 
 traindf <- training(split_data)
@@ -346,6 +591,11 @@ testdf <- testing(split_data)
 traindf <- ROSE(final_result~., data = traindf, p=.5)
 traindf <- traindf$data
 
+trainx <- dplyr::select(traindf, !c(final_result))
+
+testx <- dplyr::select(testdf, !c(final_result))
+testy <- testdf$final_result
+
 ```
 
 ```{r}
@@ -353,12 +603,26 @@ traindf <- traindf$data
 #| cache: true
 #| warning: false
 
-lr3 = train(form=final_result~code_module+code_presentation+region+highest_education+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far+id_assessment+id_assessment:score, data=train, method = "bayesglm", trControl = trainControl(method = "cv"))
+lrFull = train(form=final_result~., data=traindf, method = "bayesglm", trControl = trainControl(method = "cv"))
 
-lr5 = train(form=final_result~region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data=train, method = "bayesglm", trControl = trainControl(method = "cv"))
-
-lrFull = train(form=final_result~., data=train, method = "bayesglm", trControl = trainControl(method = "cv"))
+lrFullPred = predict(lrFull, newdata=testx)
+lrFullTestdf <- data.frame(pred = lrFullPred,actual = testy[1:length(lrFullPred)])
+lrFullCM <- rfcm(lrFullTestdf)
+lrFullCMout <- rfcmoutput2(lrFullCM,"Logistic Regression")
+lrModelsTest <- rbind(lrIntCMout,lrFullCMout)
+  
 ```
+
+```{r}
+
+#seeds <- c(50,60,01,88,56,51,61,58,85,68,86,2,3,5,7,11,13,17,19,29,31,37,41,47,67)
+seeds <- c(2,3)
+
+lr25out <- lr25(seeds)
+
+write.csv(lr25out,  "C:/Users/joshd/Downloads/COSC 329 Final project/lr25-auc.csv")
+```
+
 
 ```{r}
 #| label: Naive Bayes Net
@@ -375,7 +639,12 @@ lrFull = train(form=final_result~., data=train, method = "bayesglm", trControl =
 nbx <- dplyr::select(traindf, !c(final_result,id_assessment))
 nby <- traindf$final_result
 
+testx <- dplyr::select(testdf, !c(final_result,id_assessment))
+testy <- testdf$final_result
+
 nb = train(x=nbx, y=nby, method = "naive_bayes", trControl = trainControl(method = "cv"))
+
+nbdetails <- NBoutput(nb$resampledCM)
 ```
 
 ```{r}
@@ -386,15 +655,23 @@ nb = train(x=nbx, y=nby, method = "naive_bayes", trControl = trainControl(method
 # method = 'rf'
 # mtry (#Randomly Selected Predictors)
 
-rf1 = train(final_result ~ code_module+code_presentation+region+highest_education+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "rf", na.action = na.omit, trControl = trainControl(method = "cv"))
+rf_grid <- expand.grid(mtry = c(15,20,25,30))
 
-rf2 = train(final_result ~ code_module+code_presentation+region+highest_education+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far+avg_click_Mid+avg_click_Cram+activity_type+gender+disability, data = traindf, method = "rf", na.action = na.omit, trControl = trainControl(method = "cv"))
+rf3 = train(final_result ~ ., data = sparce, method = "rf", na.action = na.omit, verbose=TRUE, tuneGrid = rf_grid, trControl = trainControl(method = "cv", verboseIter = TRUE))
 
-rf3 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far+activity_type, data = traindf, method = "rf", na.action = na.omit, trControl = trainControl(method = "cv"))
+plot(rf3)
 
-rf4 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "rf", na.action = na.omit, trControl = trainControl(method = "cv"))
+rf1testx <- dplyr::select(testdf, c(code_module,code_presentation,region,highest_education,imd_band,num_of_prev_attempts,deltaSubmit,score,avg_click_far))
+rf2testx <- dplyr::select(testdf, c(code_module,code_presentation,region,highest_education,imd_band,num_of_prev_attempts,deltaSubmit,score,avg_click_far,avg_click_Mid,avg_click_Cram,activity_type,gender,disability))
+testy <- testdf$final_result
 
-
+rf1pred <- predict(rf1,newdata = rf1testx)
+rf2pred <- predict(rf2,newdata = rf2testx)
+rf1testdf <- data.frame(pred = rf1pred,actual = testdf$final_result[1:length(rf1pred)])
+rf2testdf <- data.frame(pred = rf2pred,actual = testdf$final_result[1:length(rf1pred)])
+write.csv(rf1pred,"C:/Users/joshd/Downloads/COSC 329 Final project/rf1pred.csv")
+write.csv(rf2pred,"C:/Users/joshd/Downloads/COSC 329 Final project/rf2pred.csv")
+  
 ```
 
 ```{r}
@@ -411,29 +688,29 @@ rf4 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+scor
 # colsample_bytree (Subsample Ratio of Columns)
 # min_child_weight (Minimum Sum of Instance Weight)
 # subsample (Subsample Percentage)
+set.seed(1)
 
-xgb1 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "xgbTree", na.action = na.omit, trControl = trainControl(method = "cv"))
-xgb2 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "xgbTree", max_depth = 4, na.action = na.omit, trControl = trainControl(method = "cv"))
-xgb3 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "xgbTree", max_depth = 2, na.action = na.omit, trControl = trainControl(method = "cv"))
-xgb4 = train(final_result ~ ., data = traindf, method = "xgbTree", max_depth = 2, na.action = na.omit, trControl = trainControl(method = "cv"))
-xgb5 = train(final_result ~ ., data = traindf, method = "xgbTree", max_depth = 3, na.action = na.omit, trControl = trainControl(method = "cv"))
-xgb6 = train(final_result ~ ., data = traindf, method = "xgbTree", max_depth = 4, na.action = na.omit, trControl = trainControl(method = "cv"))
+xgb_grid_8 <- expand.grid(nrounds = c(200),
+                       max_depth = c(8), 
+                       eta = c(0.3),
+                       gamma = c(0),
+                       colsample_bytree = c(.3),
+                       min_child_weight = c(0),
+                       subsample = c(0.3))
 
-xgb1details <- XGBoutput(xgb1$resampledCM, "xgb1")
-xgb2details <- XGBoutput(xgb2$resampledCM, "xgb2")
-xgb3details <- XGBoutput(xgb3$resampledCM, "xgb3")
-xgb4details <- XGBoutput(xgb4$resampledCM, "xgb4")
-xgb5details <- XGBoutput(xgb5$resampledCM, "xgb5")
-xgb6details <- XGBoutput(xgb6$resampledCM, "xgb6")
 
-xgbmodels1 <- rbind(xgb1details,xgb2details)
-xgbmodels2 <- rbind(xgb3details,xgb4details)
-xgbmodels3 <- rbind(xgb5details,xgb6details)
-xgbmodels4 <- rbind(xgbmodels1,xgbmodels2)
-xgbmodels <- rbind(xgbmodels3,xgbmodels4)
+xgb8 = train(final_result ~ ., data = sparce, method = "xgbTree", preProcess = c("center","scale"),verbose=TRUE, tuneGrid = xgb_grid_8, na.action = na.omit, trControl = trainControl(method = "cv", verboseIter = TRUE))
 
 ```
 
+```{r}
+seeds <- c(50,60,01,88,56,51,61,58,85,68,86,2,3,5,7,11,13,17,19,29,31,37,41,47,67)
+#seeds <- c(2,3)
+
+xgb25out <- xgb25(seeds)
+
+write.csv(xgb25out,  "C:/Users/joshd/Downloads/COSC 329 Final project/xgb25.csv")
+```
 
 
 ```{r}
@@ -445,7 +722,5 @@ xgbmodels <- rbind(xgbmodels3,xgbmodels4)
 # weight
 
 svm1 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "svmLinearWeights", na.action = na.omit, trControl = trainControl(method = "cv"))
-
-svm2 = train(y=nby, x=nbx, data = traindf, method = "svmLinearWeights", na.action = na.omit, trControl = trainControl(method = "cv"))
 ```
 
