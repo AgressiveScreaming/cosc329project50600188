@@ -106,12 +106,12 @@ courses$code_module <- factor(courses$code_module)
 courses$code_presentation <- factor(courses$code_presentation)
 studentAssessment$is_banked <- factor(studentAssessment$is_banked, levels = c(0,1), labels = c(FALSE, TRUE))
 studentInfo$code_module <- factor(studentInfo$code_module)
-studentInfo$age_band <- factor(studentInfo$age_band)
+studentInfo$age_band <- factor(studentInfo$age_band, levels = c("0-35","35-55","55<="), labels = c("0_to_35","35_to_55","older_than_55"))
 studentInfo$code_presentation <- factor(studentInfo$code_presentation)
 studentInfo$gender <- factor(studentInfo$gender)
-studentInfo$region <- factor(studentInfo$region)
-studentInfo$imd_band <- factor(studentInfo$imd_band)
-studentInfo$highest_education <- factor(studentInfo$highest_education)
+studentInfo$region <- factor(studentInfo$region, levels = c('East Anglian Region','East Midlands Region','Ireland','London Region','North Region','North Western Region','Scotland','South East Region','South Region','South West Region','Wales','West Midlands Region','Yorkshire Region'), labels = c('East_Anglian_Region','East_Midlands_Region','Ireland','London_Region','North_Region','North_Western_Region','Scotland','South_East_Region','South_Region','South_West_Region','Wales','West_Midlands_Region','Yorkshire_Region'))
+studentInfo$imd_band <- factor(studentInfo$imd_band, levels = c('','0-10%','10-20%','20-30%','30-40%','40-50%','50-60%','60-70%','70-80%','80-90%','90-100%'), labels = c('unkown','0_10','10_20','20_30','30_40','40_50','50_60','60_70','70_80','80_90','90_100'))
+studentInfo$highest_education <- factor(studentInfo$highest_education, levels = c('A Level or Equivalent','HE Qualification','Lower Than A Level','No Formal quals','Post Graduate Qualification'), labels = c('A_Level_or_Equivalent','HE_Qualification','Lower_Than_A_Level','No_Formal_quals','Post_Graduate_Qualification'))
 studentInfo$disability <- factor(studentInfo$disability, levels = c("N","Y"), labels = c(FALSE, TRUE))
 studentInfo$final_result <- factor(studentInfo$final_result)
 studentRegistration$code_module <- factor(studentRegistration$code_module)
@@ -120,7 +120,7 @@ studentVle$code_module <- factor(studentVle$code_module)
 studentVle$code_presentation <- factor(studentVle$code_presentation)
 vle$code_module <- factor(vle$code_module)
 vle$code_presentation <- factor(vle$code_presentation)
-vle$activity_type <- factor(vle$activity_type)
+vle$activity_type <- factor(vle$activity_type, levels = c('dataplus','dualpane','externalquiz','folder','forumng','glossary','homepage','htmlactivity','oucollaborate','oucontent','ouelluminate','ouwiki','page','questionnaire','quiz','repeatactivity','resource','sharedsubpage','subpage','url'), labels = c('dataplus','dualpane','externalquiz','folder','forumng','glossary','homepage','htmlactivity','open_univeristy_collaborate','open_univeristy_content','open_univeristy_elluminate','open_univeristy_wiki','page','questionnaire','quiz','repeatactivity','resource','sharedsubpage','subpage','url'))
 
 # midterm cutoff
     # courses$midtermdate <- courses$module_presentation_length/2
@@ -292,9 +292,7 @@ final_merge_stage2$id_assessment <- factor(final_merge_stage2$id_assessment)
 #Final Structuring
 FinalDF <- dplyr::select(final_merge_stage2, c(final_result, code_module, code_presentation, gender, region, age_band, highest_education, studied_credits, imd_band, num_of_prev_attempts, disability, id_assessment, assessment_type, deltaSubmit, score, activity_type, avg_click_far, avg_click_Mid, avg_click_Cram))
 
-FinalDF <- dummy_cols(FinalDF, select_columns = c("code_module", "code_presentation", "gender", "region", "age_band", "highest_education", "imd_band", "num_of_prev_attempts", "disability", "id_assessment", "assessment_type", "activity_type"))
-
-FinalDF <- dplyr::select(FinalDF, !c(code_module, code_presentation, gender, region, age_band, highest_education, imd_band, num_of_prev_attempts, disability, id_assessment, assessment_type, activity_type))
+FinalDF <- dummy_cols(FinalDF, select_columns = c("code_module", "code_presentation", "gender", "region", "age_band", "highest_education", "imd_band", "disability", "id_assessment", "assessment_type", "activity_type"),remove_selected_columns=TRUE)
 
 ```
 
@@ -583,6 +581,8 @@ sparce <- dummy_cols(nbx, select_columns = c("code_module","code_presentation","
 
 seeds <- c(50,60,01,88,56,51,61,58,85,68,86,2,3,5,7,11,13,17,19,29,31,37,41,47,67)
 
+set.seed(1)
+
 split_data <- initial_split(FinalDF, prop=.6)
 
 traindf <- training(split_data)
@@ -622,7 +622,6 @@ lr25out <- lr25(seeds)
 
 write.csv(lr25out,  "C:/Users/joshd/Downloads/COSC 329 Final project/lr25-auc.csv")
 ```
-
 
 ```{r}
 #| label: Naive Bayes Net
@@ -712,15 +711,22 @@ xgb25out <- xgb25(seeds)
 write.csv(xgb25out,  "C:/Users/joshd/Downloads/COSC 329 Final project/xgb25.csv")
 ```
 
-
 ```{r}
 #| label: Support Vector Machines
 #| warning: false
 
-#method = 'svmLinearWeights'
-# cost
-# weight
+#method = 'svmRadial'
+# sigma = c(.003184)
+# weight = c(.25,.5,1,2,4)
 
-svm1 = train(final_result ~ region+imd_band+num_of_prev_attempts+deltaSubmit+score+avg_click_far, data = traindf, method = "svmLinearWeights", na.action = na.omit, trControl = trainControl(method = "cv"))
+#method = 'svmLinearWeights'
+# cost = c(.25,)
+# weight = c(1,)
+
+svm1 = train(final_result ~ ., data = traindf, preProc = c("center","scale"), method = "svmRadial",  verbose=TRUE,
+                tuneLength = 8, na.action = na.omit, trControl = trainControl(method = "cv", verboseIter = TRUE))
+
+svm2 = train(final_result ~ ., data = traindf, preProc = c("center","scale"), method = "svmLinearWeights",
+                na.action = na.omit, verbose=TRUE, trControl = trainControl(method = "cv", verboseIter = TRUE))
 ```
 
