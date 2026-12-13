@@ -250,6 +250,8 @@ final_merge_stage2$id_assessment <- factor(final_merge_stage2$id_assessment)
 #Final Structuring
 FinalDF <- dplyr::select(final_merge_stage2, c(final_result, code_module, code_presentation, gender, region, age_band, highest_education, studied_credits, imd_band, num_of_prev_attempts, disability, id_assessment, assessment_type, deltaSubmit, score, activity_type, avg_click_far, avg_click_Mid, avg_click_Cram))
 
+FinalDF2 <- FinalDF
+
 FinalDF <- dummy_cols(FinalDF, select_columns = c("code_module", "code_presentation", "gender", "region", "age_band", "highest_education", "imd_band", "disability", "id_assessment", "assessment_type", "activity_type"),remove_selected_columns=TRUE)
 
 ```
