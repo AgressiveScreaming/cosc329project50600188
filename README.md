@@ -7,142 +7,18 @@ Classify your data using random forest, XGBoost, logistic regression, support ve
 
 Transform the data into features (document choices and tradeoffs), simulate the midterm "cut-off" to predict final course grade, use 10-fold cross-validation and different splits to train and test your data for each classification algorithm (remember to use SMOTE for sample selection during training but not testing), use binary classification for students at risk of failing or dropping out, repeat this 10-fold cross validation across 25 independent trials with different random shuffles, report on average and standard deviations on 4 metrics above, include explanations and meaningful interpretation that reflects the type of data used and how the algorithms work.
 
-## Current plan/timeline
-- Week 9: Data setup - current week
-- Week 10: logistic regression, naive Bayes
-- Week 11: random forest, XGBoost,
-- Week 12: SVM and start presentation
-- Week 13: Submit Presentation
-- Week 14: Submit Deliverables
+## Files
+### Report Files
+- **Report.qmd:** The raw file for rendering the report. This may be useful for updating charts with new data.
+- **models25.csv:** A manually created csv based on the outputs of the iterative methods in *Implementation.qmd*
+- **images/** is a directory that contains five infographics (png format), one for each model type. The coloring of these infographics is carried into the color coding of the graphs.
 
-## Data Structure - taken/modified from the OULAD dataset website
-<img width="1410" height="1330" alt="image" src="https://github.com/user-attachments/assets/1ff42445-bd58-4b7c-975d-5fb3b5c3b86f" />
+### Implementation Files
+- **Implementation.qmd:** This r workbook contains the code to run data manipulation, single iterations of each model for parameter testing, and multiple (25) iterations of testing for four of the models (SVM Excluded, see below). Code blocks are labeled for easy use. 
+- **assessments.csv**, **courses.csv**, **studentAssessment.csv**, **studentInfo.csv**, **studentRegestration.csv**, **vle.csv:** These are the raw OULAD dataset files from Kaggle. [There is one file missing that will need to be downloaded here](https://www.kaggle.com/datasets/anlgrbz/student-demographics-online-education-dataoulad): **studentVle.csv**. The file is too large to host on github.
+- **CourseAssessmentsMerge.csv** is a helper for the data manipulation process, it contains the midterm cutoffs.
 
-```
-Assesments
-    code_module code_presentation  id_assessment assessment_type   date  weight
-0           AAA             2013J           1752             TMA   19.0    10.0
-1           AAA             2013J           1753             TMA   54.0    20.0
-2           AAA             2013J           1754             TMA  117.0    20.0
-3           AAA             2013J           1755             TMA  166.0    20.0
-4           AAA             2013J           1756             TMA  215.0    30.0
-..          ...               ...            ...             ...    ...     ...
-201         GGG             2014J          37443             CMA  229.0     0.0
-202         GGG             2014J          37435             TMA   61.0     0.0
-203         GGG             2014J          37436             TMA  124.0     0.0
-204         GGG             2014J          37437             TMA  173.0     0.0
-205         GGG             2014J          37444            Exam  229.0   100.0
-
-[206 rows x 6 columns]
-
-
-Courses
-   code_module code_presentation  module_presentation_length
-0          AAA             2013J                         268
-1          AAA             2014J                         269
-2          BBB             2013J                         268
-3          BBB             2014J                         262
-4          BBB             2013B                         240
-5          BBB             2014B                         234
-6          CCC             2014J                         269
-7          CCC             2014B                         241
-8          DDD             2013J                         261
-9          DDD             2014J                         262
-10         DDD             2013B                         240
-11         DDD             2014B                         241
-12         EEE             2013J                         268
-13         EEE             2014J                         269
-14         EEE             2014B                         241
-15         FFF             2013J                         268
-16         FFF             2014J                         269
-17         FFF             2013B                         240
-18         FFF             2014B                         241
-19         GGG             2013J                         261
-20         GGG             2014J                         269
-21         GGG             2014B                         241
-
-
-studentAssessment
-        id_assessment  id_student  date_submitted  is_banked  score
-0                1752       11391              18          0   78.0
-1                1752       28400              22          0   70.0
-2                1752       31604              17          0   72.0
-3                1752       32885              26          0   69.0
-4                1752       38053              19          0   79.0
-...               ...         ...             ...        ...    ...
-173907          37443      527538             227          0   60.0
-173908          37443      534672             229          0  100.0
-173909          37443      546286             215          0   80.0
-173910          37443      546724             230          0  100.0
-173911          37443      558486             224          0   80.0
-
-[173912 rows x 5 columns]
-
-
-StudentInfo
-      code_module code_presentation  ... disability final_result
-0             AAA             2013J  ...          N         Pass
-1             AAA             2013J  ...          N         Pass
-2             AAA             2013J  ...          Y    Withdrawn
-3             AAA             2013J  ...          N         Pass
-4             AAA             2013J  ...          N         Pass
-...           ...               ...  ...        ...          ...
-32588         GGG             2014J  ...          N         Fail
-32589         GGG             2014J  ...          N  Distinction
-32590         GGG             2014J  ...          Y         Pass
-32591         GGG             2014J  ...          N    Withdrawn
-32592         GGG             2014J  ...          N  Distinction
-
-[32593 rows x 12 columns]
-
-
-StudentRegistration
-      code_module  ...  date_unregistration
-0             AAA  ...                  NaN
-1             AAA  ...                  NaN
-2             AAA  ...                 12.0
-3             AAA  ...                  NaN
-4             AAA  ...                  NaN
-...           ...  ...                  ...
-32588         GGG  ...                  NaN
-32589         GGG  ...                  NaN
-32590         GGG  ...                  NaN
-32591         GGG  ...                101.0
-32592         GGG  ...                  NaN
-
-[32593 rows x 5 columns]
-
-
-StudentVle
-         code_module code_presentation  id_student  id_site  date  sum_click
-0                AAA             2013J       28400   546652   -10          4
-1                AAA             2013J       28400   546652   -10          1
-2                AAA             2013J       28400   546652   -10          1
-3                AAA             2013J       28400   546614   -10         11
-4                AAA             2013J       28400   546714   -10          1
-...              ...               ...         ...      ...   ...        ...
-10655275         GGG             2014J      675811   896943   269          3
-10655276         GGG             2014J      675578   896943   269          1
-10655277         GGG             2014J      654064   896943   269          3
-10655278         GGG             2014J      654064   896939   269          1
-10655279         GGG             2014J      654064   896939   269          1
-
-[10655280 rows x 6 columns]
-
-
-Vle
-      id_site code_module code_presentation activity_type  week_from  week_to
-0      546943         AAA             2013J      resource        NaN      NaN
-1      546712         AAA             2013J     oucontent        NaN      NaN
-2      546998         AAA             2013J      resource        NaN      NaN
-3      546888         AAA             2013J           url        NaN      NaN
-4      547035         AAA             2013J      resource        NaN      NaN
-...       ...         ...               ...           ...        ...      ...
-6359   897063         GGG             2014J      resource        NaN      NaN
-6360   897109         GGG             2014J      resource        NaN      NaN
-6361   896965         GGG             2014J     oucontent        NaN      NaN
-6362   897060         GGG             2014J      resource        NaN      NaN
-6363   897100         GGG             2014J      resource        NaN      NaN
-
-[6364 rows x 6 columns]
-```
+## Project Status
+- Due to computer constraints SVM does not have any data. The implementation is done, however it took an excessive amount of time to fit and before each of the three attempts could fit my computer was forced to shut down for various reasons including blue screen. Because I could never fit an initial model for parameter testing, I did not implement a multiple iteration version.
+- Similarly, Random Forest has fewer data point from the multiple testing iterations than desired or intended (/25). 
+- The data manipulation process in **Implementation.qmd** could/should be cleaned.
