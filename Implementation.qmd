@@ -319,7 +319,7 @@ nb25 <- function(seeds){
   
   for (i in 1:length(seeds)) {
     set.seed(seeds[i])
-    split_data <- initial_split(FinalDF, prop=.6)
+    split_data <- initial_split(FinalDF2, prop=.6)
     traindf <- training(split_data)
     testdf <- testing(split_data)
     traindf <- ROSE(final_result~., data = traindf, p=.5)
