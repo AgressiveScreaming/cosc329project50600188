@@ -12,6 +12,7 @@ Transform the data into features (document choices and tradeoffs), simulate the 
 - **Report.qmd:** The raw file for rendering the report. This may be useful for updating charts with new data.
 - **models25.csv:** A manually created csv based on the outputs of the iterative methods in *Implementation.qmd*
 - **images/** is a directory that contains five infographics (png format), one for each model type. The coloring of these infographics is carried into the color coding of the graphs.
+- **references.bib** contains the citations used in the report, and **chicago_author_date_17th_edition.csl** defines the citation style.
 
 ### Implementation Files
 - **Implementation.qmd:** This r workbook contains the code to run data manipulation, single iterations of each model for parameter testing, and multiple (25) iterations of testing for four of the models (SVM Excluded, see below). Code blocks are labeled for easy use. 
