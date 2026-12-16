@@ -20,5 +20,5 @@ Transform the data into features (document choices and tradeoffs), simulate the 
 
 ## Project Status
 - Due to computer constraints SVM does not have any data. The implementation is done, however it took an excessive amount of time to fit and before each of the three attempts could fit my computer was forced to shut down for various reasons including blue screen. Because I could never fit an initial model for parameter testing, I did not implement a multiple iteration version.
-- Similarly, Random Forest has fewer data point from the multiple testing iterations than desired or intended (/25). 
+- Similarly, Random Forest has fewer data point from the multiple testing iterations than desired or intended (7/25). 
 - The data manipulation process in **Implementation.qmd** could/should be cleaned.
