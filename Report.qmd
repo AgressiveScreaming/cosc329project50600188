@@ -86,6 +86,7 @@ To reitterate, these are based on a fairly small sample size and so this analysi
 #| echo: false
 #| fig-height: 5
 #| fig-width: 5
+#| fig-cap: "Model Metrics visualized: Each bar represents the full range of all sampled values."
 
 library(ggplot2)
 library(ggdist)
@@ -96,20 +97,20 @@ models <- read.csv("models25.csv")
 models$modelName <- factor(models$modelName)
 
 precPlot <- ggplot(models, aes(x=precision, y=modelName, colour = modelName)) + stat_interval(show.legend = FALSE) + 
-  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1)) +
+  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1), name="Precision (Rate of Correctly Classified Positives)") +
   theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
         axis.text=element_text(family="sans"), plot.background=element_blank(), panel.background = element_blank())
 
 recallPlot <- ggplot(models, aes(x=recall, y=modelName, colour = modelName)) + stat_interval(show.legend = FALSE) +
-  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1))+theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
+  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1), name="Recall (True Positive Rate)")+theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
         axis.text=element_text(family="serif"), plot.background=element_blank(), panel.background = element_blank())
 
 f1Plot <- ggplot(models, aes(x=f1, y=modelName, colour = modelName)) + stat_interval(show.legend = FALSE) +
-  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1))+theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
+  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1), name="F1 score (Average of Precision and Recall)")+theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
         axis.text=element_text(family="serif"), plot.background=element_blank(), panel.background = element_blank())
 
 aucPlot <- ggplot(models, aes(x=auc, y=modelName, colour = modelName)) + stat_interval(show.legend = FALSE) +
-  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1))+theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
+  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1), name="Area Under ROC Curve (AUC)")+theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
         axis.text=element_text(family="serif"), plot.background=element_blank(), panel.background = element_blank())
 
 plot_grid(precPlot, recallPlot, f1Plot, aucPlot, ncol=1)
@@ -149,7 +150,7 @@ Model Evaluation Metrics
 Based on these statistics each model has advantages and disadvantages:
 **Naive Bayes** has the worst precision and f1, but the best Recall and Area under the ROC curve (auc). In addition to the precision and f1 being the worst of the four models, they also have the largest standard deviations of any metrics tested. Based on this, I would not recommend using the Naive Bayes model. 
 **Logistic Regression** has the lowest standard deviations, however, its precision and f1 are better than Naive Bayes, but not as good as Random Forest or XGBoost. It also has the benefit of having a layer of interpretability, however, so does Random Forest.
-**Random Forest** and **XGBoost** are about comparable in the means and standard deviations of each of the four metrics. **Random Forest** has the advantage of some interpretability with variable importance, however, in the above table, random forest has only seven trials compared to the other models' 25 trials. It is because of this that **XGBoost** looks like the most promising model at this time. If Random Forest maintains these statistics with more trials run while saving their variable importance vectors (mean decrease in accuracy and mean decrease in GINI coefficient) it would be my prefered model because it can give better insight on how to help students.
+**Random Forest** and **XGBoost** are about comparable in the means and standard deviations of each of the four metrics. **Random Forest** has the advantage of some interpretability with variable importance, however, in the above table, random forest has only seven trials compared to the other models' 25 trials. It is because of this that **XGBoost** looks like the most promising model at this time. If Random Forest maintains these statistics with more trials run while saving their variable importance vectors (mean decrease in accuracy and mean decrease in GINI coefficient) it would be my preferred model because it can give better insight on how to help students.
 
 ### Support Vector Machines
 
@@ -160,3 +161,5 @@ It is also important to note that I ran out of time to fit 25 trials of random f
 ### Next Steps
 
 I will be applying this code/methods to the VOICE 6 data in the coming weeks. With this implementation I will be fixing many of the issues that plagued this project. I will also be excited to test these methods on a smaller data set, which will hopefully make the implementation much faster.
+
+## Works Cited
