@@ -1,0 +1,162 @@
+---
+title: 'Predicting "at-risk" students'
+author: "Joshua DuPree"
+date: today
+date-format: long
+format: pdf
+pdf: cairo_pdf
+pdf-engine: lualatex
+fig-cap-location: bottom
+bibliography: references.bib
+csl: chicago_author_date_17th_edition.csl
+warning: false
+---
+
+This investigation aims to develop a machine learning model that can identify students at risk of failing or withdrawing from online courses early in the semester to allow for intervention, or additional support using the Open University Learning Analytics data set (OULAD). The Open University is an online, public, British university that recorded student interactions with six courses over four semesters in 2013 and 2014. [@noauthor_open_nodate]
+
+# Data Exploration and Feature Selection
+
+During the process of exploring the data set, I identified three main categories of data: Student demographics, student assessment scores, and student interactions with the learning platform.
+
+### Student Assessment Marks
+
+I chose to structure each vector around a given assessment. Each assessment will be listed with its `assessment_type` (Tutor Marked Assessment and Computer Marked Assessment) and when the student submitted the assessment relative to its due date, `deltaSubmit`. Any banked tests (negative submission date) will be removed. Also included from this category were the assessment identifier `id_assessment` and the student’s `score`. The assessment id was kept because I was curious if certain courses or assessments would be more likely to lead to a student failing or dropping out. That choice was based on my experience in university having seen half a class withdraw after the first midterm of an ordinary differential equations course and almost no one withdraw from any art history course after a midterm.
+
+### Midterm Cutoff and Other Culling
+
+I calculated "midterm" per course, by finding the tutor marked assessment closest to the middle of the module presentation (using `module_presentation_length`) and ignoring data after that point. Since I already was formatting the vectors to be in relation to a given assessment this seemed more reliable than picking the direct halfway point for each course.
+
+### Student Interactions with the platform
+
+The student interactions with the online learning platform will be centered around the assessments. I chose to limit this to only ten days before each assessment, and it will track access to the different resource types per assessment. It will do this by (per resource type) having a sum of their interactions within 5-10 days before submission (`avg_click_far`), 2-5 days before submission (`avg_click_Mid`), and the day before/day of submission (`avg_click_cram`). This was done in an *attempt* to look at study habits.
+
+### Student Demographics
+
+Stemming from the University of British Columbia Okanagan (UBCO) VOICE 6 research project—combating loneliness through assessing social wellbeing on campus and taking steps to improve it—and other Campus Wellness and Education research, some of the demographics recorded in the OULAD data set are known to have an impact on student wellbeing and grades.
+
+`imd_band` represents the multiple deprivation index of the area where the student lived during the course. This deprivation index represents relative poverty by area. [@noauthor_english_nodate] One specific impact of poverty can be found with food insecurity. Students who experience food insecurity have lower odds of being in the top 10% of students and greater odds of being in the bottom 10% of students. [@weaver_university_2020]
+
+For the rest of the demographics, I hesitate to draw connections between the VOICE research and this analysis. Since VOICE was looking at social wellbeing on a small in-person campus, and this analysis is looking at student performance at an online university, the factors that impact social wellbeing may be less significant here. For example, age had a significant impact within the VOICE data, seeing students 25-35 having a much worse impression of social wellbeing on the UBCO campus. The qualitative data we analyzed told us that this was because those students felt a separation from the students who were “typical” college age. [@dupree_visualizing_2026] In the OULAD data set, 0-35 is one `age_band`, so that distinction would be lost no matter what, but in addition to that, the Open University is an online university that will not have the same on-campus interactions. With this being said I still included `gender`, `age_band`, `disability`, `region`, and `highest_education`.
+
+The last student demographic discussed will be `num_of_prev_attempts`. I personally believe this will be some indicator when greater than 0, because it means that they will have either failed, withdrawn, or got a score low enough that they wanted to re-do the course. The first two are more likely, and also who we are looking to predict. I worry that this may produce false positives.
+
+### Response
+
+The response variable is `final_result`, which is categorical with levels `pass` and `fail`. The data set originally gave 4 outcomes: - Distinction - Pass - Fail - Withdrawn Distinction will all be added into pass, and withdrawn will be added to fail only if it was after the midterm cutoff, otherwise it will be culled.
+
+# Classification Models and their Implementation
+
+I chose to do this analysis in R because I am much more comfortable with the language compared to Python. This section will explain all of the packages and methods used to train the models.
+
+### Synthetic Minority Over Sampling
+
+Synthetic Minority Over Sampling (SMOTE) is a method used in classification to create extra samples of a minority class within training data so that the model has more samples to use in the training process. I used the `ROSE` package to perform SMOTE, and `rsample` to create the training and testing sets. In this implementation, SMOTE was used to simulate extra `fail` results so that it could be 50% of the training data.
+
+## Models^[The styling of the infographic model explanations was inspired by @loewen_cosc_2026's video presentation for this project. ]
+
+All the models were trained using the `train()` method from the `caret` package. The `train()` method is widely integrated with other packages’ machine learning models, has easy cross-validation implementation, and allows for easy, extensive tuning parameter investigation and specification. For exact tuning parameters, see the code repository.
+
+![](images/lr.png){fig-alt="LOGISTIC REGRESSION \"bayesglm\" method from the `arm` package  Fits a line to the data Uses a logistic (s shaped) curve to estimate how a point should be classified between two classes It has a variable threshold for choosing which class to predict which slides along the s shaped curve"} [@statquest_with_josh_starmer_statquest_2018] 
+
+![](images/nb.png){fig-alt="Naive BAYES NETWORK \"naive_bayes\" method from the `e1071` package  Based in probability Creates two estimated likelihoods-one for each class-based on the training set. Likelihood is calculated based on how many of each class are in the training set, and what proportion of each variable is in a given class in the training set"} [@statquest_with_josh_starmer_gaussian_2020; @statquest_with_josh_starmer_naive_2020]
+
+![](images/rf.png){fig-alt="Random Forest \"rf\" method from the `randomForest` package  Uses decision trees, which are a structure of branching choices defined by data. As they grow they look like a family tree diagram. Random Forest fits many decision trees and then averages their decisions"} [@ibm_technology_what_2022]
+
+![](images/xgb.png){fig-alt="Extreme GradientBoosting \"xgbTree\" method from the `xgboost` package  Fits many shallow (1-5 choices) decision trees one at a time Each tree added only changes the final model a little bit"} [@econoscent_visual_2020]
+
+![](images/svm.png){fig-alt="SUPPORT VECTOR MACHINES \"svmLinearWeights\" method from the `e1071` package\"svmRadial\" method from the `kernlab` package  Plots the data and then uses a line to try to divide the plot into two spaces, one for each class That line is often imperfect and so there is a margin around it allowing there to be some imperfection with it's placement Scales to N dimensions"} [@statquest_with_josh_starmer_support_2019]
+
+# Results and Discussion 
+
+### Variable Importance
+
+Although predictive accuracy is important, one part of my work with VOICE 6 that I want to bring to this analysis is the practical implementation element. Using a black box model to predict at-risk students will tell us who may be at risk, but not why they may struggle or what areas they need support. One way that we can assess the importance of variables is variable importance from the fitting of random forest models. Variable importance is a metric based on the change in the error rate when a variable is not used to fit a tree. [@liu_variable_2017]. 
+
+The variable importance was pulled from 4 random forest models, although they are only comparable in sets of 2. Two models were more granular, showing every detailed level, and two were more general. 
+
+The granular results were conflicting; the most impactful variables in one were the least impactful in the other. Ideally, I would like a large sample size to analyze the varaible importance of `score`, average interations with the virtual learning platform 5-10 days before an assessment, any repeated activities on the the virtual learning platform, the number of previous attempts at the course, and the difference of days between assessment submission and due date. All 5 of those variables show up as the top varaibles in both of the general varaible importance trials. 
+
+Some of this is expected: Assessment scores obviously should be a big factor on if someone fails, but most of the other varaibles here are about study habits. Reviewing material, studying well before an exam, and potentially submitting the exam early or late should have an impact based on what we understand as good study methods. The last one, number of previous attempts at the course was hypothesised to be important in the first section.
+
+To reitterate, these are based on a fairly small sample size and so this analysis of  varaible importance should not be used alone or taken as statistically significant.
+
+### Model Comparison
+
+```{r}
+#| echo: false
+#| fig-height: 5
+#| fig-width: 5
+
+library(ggplot2)
+library(ggdist)
+library(ggridges)
+library(cowplot)
+
+models <- read.csv("models25.csv")
+models$modelName <- factor(models$modelName)
+
+precPlot <- ggplot(models, aes(x=precision, y=modelName, colour = modelName)) + stat_interval(show.legend = FALSE) + 
+  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1)) +
+  theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
+        axis.text=element_text(family="sans"), plot.background=element_blank(), panel.background = element_blank())
+
+recallPlot <- ggplot(models, aes(x=recall, y=modelName, colour = modelName)) + stat_interval(show.legend = FALSE) +
+  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1))+theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
+        axis.text=element_text(family="serif"), plot.background=element_blank(), panel.background = element_blank())
+
+f1Plot <- ggplot(models, aes(x=f1, y=modelName, colour = modelName)) + stat_interval(show.legend = FALSE) +
+  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1))+theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
+        axis.text=element_text(family="serif"), plot.background=element_blank(), panel.background = element_blank())
+
+aucPlot <- ggplot(models, aes(x=auc, y=modelName, colour = modelName)) + stat_interval(show.legend = FALSE) +
+  scale_color_manual(values=c("#FCB132","#22BDE8","#F280A4","#F04F55")) + scale_x_continuous(limits = c(0.5,1))+theme_minimal()+theme(axis.title.y=element_blank(),axis.title.x=element_text(family="serif"),
+        axis.text=element_text(family="serif"), plot.background=element_blank(), panel.background = element_blank())
+
+plot_grid(precPlot, recallPlot, f1Plot, aucPlot, ncol=1)
+
+```
+
+```{r}
+#| echo: false
+lr = subset(models,modelName=="Logistic Regression")
+nb = subset(models,modelName=="Naive Bayes")
+rf = subset(models,modelName=="Random Forest")
+xgb = subset(models,modelName=="XGBoost")
+```
+
+::: {#tbl-panel layout-nrow=2}
+| Model | Precision | Recall | F1 | AUC |
+|:---|:--:|:--:|:--:|:--:|
+| Logistic Regression | `r round(mean(lr$precision),4)` |`r round(mean(lr$recall),4)` |`r round(mean(lr$f1),4)` |`r round(mean(lr$auc),4)` |
+| Naive Bayes | `r round(mean(nb$precision),4)` |`r round(mean(nb$recall),4)` |`r round(mean(nb$f1),4)` |`r round(mean(nb$auc),4)` |
+| Random Forest | `r round(mean(rf$precision),4)` |`r round(mean(rf$recall),4)` |`r round(mean(rf$f1),4)` |`r round(mean(rf$auc),4)` |
+| XGBoost | `r round(mean(xgb$precision),4)` |`r round(mean(xgb$recall),4)` |`r round(mean(xgb$f1),4)` |`r round(mean(xgb$auc),4)` |
+
+: Model Evaluation Metric Means {#tbl-first}
+
+| Model | Precision | Recall | F1 | AUC |
+|:---|:--:|:--:|:--:|:--:|
+| Logistic Regression | `r round(sd(lr$precision),4)` |`r round(sd(lr$recall),4)` |`r round(sd(lr$f1),4)` |`r round(sd(lr$auc),4)` |
+| Naive Bayes | `r round(sd(nb$precision),4)` |`r round(sd(nb$recall),4)` |`r round(sd(nb$f1),4)` |`r round(sd(nb$auc),4)` |
+| Random Forest | `r round(sd(rf$precision),4)` |`r round(sd(rf$recall),4)` |`r round(sd(rf$f1),4)` |`r round(sd(rf$auc),4)` |
+| XGBoost | `r round(sd(xgb$precision),4)` |`r round(sd(xgb$recall),4)` |`r round(sd(xgb$f1),4)` |`r round(sd(xgb$auc),4)` |
+
+: Model Evaluation Metric Standard Deviations {#tbl-second}
+
+Model Evaluation Metrics
+:::
+
+Based on these statistics each model has advantages and disadvantages:
+**Naive Bayes** has the worst precision and f1, but the best Recall and Area under the ROC curve (auc). In addition to the precision and f1 being the worst of the four models, they also have the largest standard deviations of any metrics tested. Based on this, I would not recommend using the Naive Bayes model. 
+**Logistic Regression** has the lowest standard deviations, however, its precision and f1 are better than Naive Bayes, but not as good as Random Forest or XGBoost. It also has the benefit of having a layer of interpretability, however, so does Random Forest.
+**Random Forest** and **XGBoost** are about comparable in the means and standard deviations of each of the four metrics. **Random Forest** has the advantage of some interpretability with variable importance, however, in the above table, random forest has only seven trials compared to the other models' 25 trials. It is because of this that **XGBoost** looks like the most promising model at this time. If Random Forest maintains these statistics with more trials run while saving their variable importance vectors (mean decrease in accuracy and mean decrease in GINI coefficient) it would be my prefered model because it can give better insight on how to help students.
+
+### Support Vector Machines
+
+Support Vector Machines (SVM) is mentioned throughout the models section but is absent in the results section. This is the most apparent section of R’s slowness at fitting machine learning models, combined with some bad luck. To fit ***one*** SVM model using either implementation it looked as if it would take around ten days. After 20 days of waiting for it to fit just once, and having my computer shut down or fail every time, I decided that part of the grade was not worth my time or the processing power to continue.
+
+It is also important to note that I ran out of time to fit 25 trials of random forest, so on the charts random forest will have an artificially smaller standard deviation than the other models shown. This was taken into account when deciding which model would be best to use.
+
+### Next Steps
+
+I will be applying this code/methods to the VOICE 6 data in the coming weeks. With this implementation I will be fixing many of the issues that plagued this project. I will also be excited to test these methods on a smaller data set, which will hopefully make the implementation much faster.
